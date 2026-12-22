@@ -73,15 +73,28 @@ namespace SporeCommunity.ModBrowser.GithubApi
         public async Task<IEnumerable<Repository>> SearchForRepositoriesAsync(string searchTerm = "")
         {
             var endpoint = "search/repositories";
-            var query = "q=" + Uri.EscapeDataString(searchTerm) + "&per_page=1000";
-            var json = await GetJsonAsync(endpoint, query);
+            var allRepos = new List<Repository>();
+            int page = 1;
+            const int perPage = 100;
 
-            // If above line didn't raise an exception, the contents will be present, so this cannot be null
-            var repos = json.RootElement.GetProperty("items").EnumerateArray();
+            while (true)
+            {
+                var query = $"q={Uri.EscapeDataString(searchTerm)}&per_page={perPage}&page={page}";
+                using var json = await GetJsonAsync(endpoint, query);
 
-            var repoQuery = from repo in repos
-                            select new Repository(this, repo);
-            return repoQuery;
+                var repos = json.RootElement.GetProperty("items").EnumerateArray();
+                int count = 0;
+                foreach (var repo in repos)
+                {
+                    allRepos.Add(new Repository(this, repo));
+                    count++;
+                }
+
+                if (count < perPage) break;
+                page++;
+            }
+
+            return allRepos;
         }
 
         /// <summary>

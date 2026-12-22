@@ -54,49 +54,6 @@ namespace SporeCommunity.ModBrowser.GithubApi
         }
 
         /// <summary>
-        ///     Returns latest valid release
-        /// </summary>
-        private JsonElement GetLatestRelease(JsonElement releases)
-        {
-            for (int i = 0; i < releases.GetArrayLength(); i++)
-            {
-                if (IsValidRelease(releases[i]))
-                {
-                    return releases[i];
-                }
-            }
-
-            throw new Exception("no valid releases found!");
-        }
-
-        /// <summary>
-        ///   Retrieves sum of all valid asset download count
-        /// </summary>
-        private int? GetDownloadCount(JsonElement releases)
-        {
-            bool hasCount = false;
-            int sum = 0;
-
-            for (int i = 0; i < releases.GetArrayLength(); i++)
-            {
-                if (IsValidRelease(releases[i]) &&
-                    releases[i].TryGetProperty("assets", out JsonElement assets))
-                {
-                    JsonElement? asset = GetSporeModAsset(assets);
-                    if (asset is JsonElement assetElement &&
-                        assetElement.TryGetProperty("download_count", out JsonElement downloadCountElement) &&
-                        downloadCountElement.TryGetInt32(out int assetDownloadCount))
-                    {
-                        sum += assetDownloadCount;
-                        hasCount = true;
-                    }
-                }
-            }
-
-            return hasCount ? sum : null;
-        }
-
-        /// <summary>
         /// Creates an instance for a GitHub repository from JSON data returned by the GitHub API.
         /// </summary>
         /// <param name="client">The GitHub API client.</param>
@@ -167,34 +124,71 @@ namespace SporeCommunity.ModBrowser.GithubApi
             var endpoint = $"repos/{Owner}/{Name}/releases";
             try
             {
-                using var json = await client.GetJsonAsync(endpoint);
-                var releaseJson = GetLatestRelease(json.RootElement);
+                string? latestVersion = null;
+                DateTime latestPublishedAt = default;
+                Uri? latestDownloadUrl = null;
+                bool hasDownloadCount = false;
+                int downloadCountSum = 0;
+                bool foundLatest = false;
 
-                JsonElement assets;
-                releaseJson.TryGetProperty("assets", out assets);
+                int page = 1;
+                const int perPage = 100;
 
-                JsonElement? asset = GetSporeModAsset(assets);
+                while (true)
+                {
+                    var query = $"per_page={perPage}&page={page}";
+                    using var json = await client.GetJsonAsync(endpoint, query);
+                    var releases = json.RootElement.EnumerateArray();
+                    int count = 0;
 
-                var url = asset?.GetProperty("browser_download_url").GetString();
-                var uri = Uri.TryCreate(url, UriKind.Absolute, out var result) ? result : null;
+                    foreach (var release in releases)
+                    {
+                        count++;
 
-                var version = releaseJson.GetProperty("tag_name").GetString()!;
+                        if (!foundLatest && IsValidRelease(release))
+                        {
+                            foundLatest = true;
+                            latestVersion = release.GetProperty("tag_name").GetString();
+                            latestPublishedAt = DateTime.Parse(
+                                release.GetProperty("published_at").GetString()!,
+                                null, DateTimeStyles.AdjustToUniversal).ToLocalTime();
 
-                var publishedAt = DateTime.Parse(releaseJson.GetProperty("published_at").GetString()!, null, DateTimeStyles.AdjustToUniversal).ToLocalTime();
+                            release.TryGetProperty("assets", out JsonElement relAssets);
+                            JsonElement? relAsset = GetSporeModAsset(relAssets);
+                            var relUrl = relAsset?.GetProperty("browser_download_url").GetString();
+                            latestDownloadUrl = Uri.TryCreate(relUrl, UriKind.Absolute, out var relResult) ? relResult : null;
+                        }
 
-                int? downloadCount = GetDownloadCount(json.RootElement);
+                        if (IsValidRelease(release) && release.TryGetProperty("assets", out JsonElement assets))
+                        {
+                            JsonElement? asset = GetSporeModAsset(assets);
+                            if (asset is JsonElement assetElement &&
+                                assetElement.TryGetProperty("download_count", out JsonElement downloadCountElement) &&
+                                downloadCountElement.TryGetInt32(out int assetDownloadCount))
+                            {
+                                downloadCountSum += assetDownloadCount;
+                                hasDownloadCount = true;
+                            }
+                        }
+                    }
+
+                    if (count < perPage) break;
+                    page++;
+                }
+
+                if (!foundLatest)
+                    return null;
 
                 return new Asset()
                 {
-                    DownloadUrl = uri,
-                    Version = version,
-                    PublishedAt = publishedAt,
-                    DownloadCount = downloadCount
+                    DownloadUrl = latestDownloadUrl,
+                    Version = latestVersion!,
+                    PublishedAt = latestPublishedAt,
+                    DownloadCount = hasDownloadCount ? downloadCountSum : null
                 };
             }
             catch (Exception)
             {
-                // Runs when no releases were found
                 return null;
             }
         }
