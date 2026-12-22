@@ -53,6 +53,7 @@ else if (!isLoading && errorMessage == null)
 	private async Task ExecuteSearch()
 	{
 		isLoading = true;
+		errorMessage = null;
 		mods.Clear();
 		try
 		{
