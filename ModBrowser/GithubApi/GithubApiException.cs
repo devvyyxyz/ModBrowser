@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace SporeCommunity.ModBrowser.GithubApi
 {
-    class GithubApiException : Exception
+    public class GithubApiException : Exception
     {
         internal GithubApiException(string message, GithubApiException innerException) : base(message, innerException)
         {
