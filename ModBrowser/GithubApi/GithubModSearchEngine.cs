@@ -18,7 +18,18 @@ namespace SporeCommunity.ModBrowser.GithubApi
         {
             var repos = await SearchForSporeModRepositoriesAsync(searchTerm);
 
-            var tasks = from repo in repos select GetModListingFromRepositoryAsync(repo);
+            var tasks = repos.Select(async repo =>
+            {
+                try
+                {
+                    return await GetModListingFromRepositoryAsync(repo);
+                }
+                catch
+                {
+                    // Don't let one failing mod kill the whole search
+                    return null;
+                }
+            });
 
             foreach (var modListing in await Task.WhenAll(tasks))
             {
