@@ -1,5 +1,6 @@
 ﻿@page "/"
 @using GithubApi
+@using System.Net.Http
 
 <MainNavButtons />
 
@@ -73,7 +74,14 @@ else if (!isLoading && errorMessage == null)
 		{
 			mods.Clear();
 
-			errorMessage = e.Message;
+			var message = e switch
+			{
+				HttpRequestException => $"Network error: {e.Message}",
+				GithubApiException => $"API error: {e.Message}",
+				_ => e.Message
+			};
+
+			errorMessage = message;
 			Console.WriteLine("Spore Mod Browser encountered an error searching for mods. If requested, please provide the information below.");
 			Console.WriteLine(e.ToString());
 		}
